@@ -7,9 +7,9 @@
     "dev": "next dev --hostname 127.0.0.1 --port 6606",
     "build": "next build",
     "start": "next start --hostname 127.0.0.1 --port 6606",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "next typegen && tsc --noEmit",
     "test": "node --experimental-strip-types --test tests/*.test.ts",
-    "lint": "tsc --noEmit"
+    "lint": "pnpm run typecheck"
   },
   "dependencies": {
     "@ai-sdk/react": "^4.0.193",

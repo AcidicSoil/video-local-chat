@@ -2,3 +2,7 @@ node_modules/
 .next/
 .data/
 *.tsbuildinfo
+
+/next-env.d.ts
+__pycache__/
+*.py[cod]
