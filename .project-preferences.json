@@ -1,0 +1,26 @@
+{
+  "schemaVersion": "ppm-project-preferences/v1",
+  "status": "proposed",
+  "detected": {
+    "signals": [
+      "javascript",
+      "python",
+      "react",
+      "stylesheets",
+      "tailwind",
+      "tailwind-v4",
+      "typescript",
+      "web-ui"
+    ],
+    "sourceFingerprint": "2088e02c88c499ae1a065e24b9e70961b0440530f6efc39fe15641435af13578"
+  },
+  "choices": {
+    "interface": "web",
+    "framework": "react",
+    "styling": "tailwind",
+    "components": "custom",
+    "packageManager": "pnpm",
+    "tests": "vitest"
+  },
+  "migrations": []
+}
