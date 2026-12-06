@@ -108,6 +108,7 @@ export interface LiquidGlassBackgroundProps {
   bgImage?: string;
   filterId?: string;
   showSpecularHighlight?: boolean;
+  subtleEdge?: boolean;
   contrastOverlayClassName?: string;
   bgPosition?: string;
   showOuterShadow?: boolean;
@@ -121,6 +122,7 @@ export function LiquidGlassBackground({
   bgImage = "/workspace-glass.svg",
   filterId = "glass-blur-ai",
   showSpecularHighlight = true,
+  subtleEdge = false,
   contrastOverlayClassName = "bg-black/30 dark:bg-black/45 backdrop-blur-[2px]",
   bgPosition = "center",
   showOuterShadow = true,
@@ -178,10 +180,11 @@ export function LiquidGlassBackground({
       {/* Layer 3: Specular Inner Border Highlight */}
       {showSpecularHighlight && (
         <div
-          className="absolute inset-0 z-40 pointer-events-none rounded-[inherit] border border-white/40 dark:border-white/15"
+          className={cn("absolute inset-0 z-40 pointer-events-none rounded-[inherit] border", subtleEdge ? "border-white/15" : "border-white/40 dark:border-white/15")}
           style={{
-            boxShadow:
-              "inset 2px 2px 2px 0 rgba(255, 255, 255, 0.45), inset -2px -2px 2px 0 rgba(255, 255, 255, 0.3)",
+            boxShadow: subtleEdge
+              ? "inset 1px 1px 2px 0 rgba(255, 255, 255, 0.16)"
+              : "inset 2px 2px 2px 0 rgba(255, 255, 255, 0.45), inset -2px -2px 2px 0 rgba(255, 255, 255, 0.3)",
             ...(formattedRadius ? { borderRadius: formattedRadius } : {}),
           }}
         />

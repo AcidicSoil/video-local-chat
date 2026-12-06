@@ -140,7 +140,7 @@ const chatVariants: Record<AIChatVariant, Record<string, string>> = {
     main: "bg-transparent",
     header: "bg-white/[0.07] dark:bg-black/25",
     input:
-      "bg-white/15 dark:bg-black/30 backdrop-blur-md text-white placeholder:text-white/60",
+      "bg-black/25 dark:bg-black/30 backdrop-blur-md text-white placeholder:text-white/80 ring-1 ring-white/15",
     msgUser: "text-white rounded-[1.25rem] rounded-tr-md shadow-md",
     msgAi:
       "bg-white/15 dark:bg-white/10 backdrop-blur-md text-white rounded-[1.25rem] rounded-tl-md shadow-sm",
@@ -525,13 +525,13 @@ const SIDEBAR_TONES: Record<"solid" | "minimal" | "glass" | "liquid", SidebarTon
   },
   liquid: {
     title: "text-white",
-    label: "text-white/70",
+    label: "text-white/80",
     idle: "text-white/80 hover:text-white",
     active: "text-white",
     iconIdle: "text-white/70 group-hover:text-white",
     iconActive: "text-white",
     hoverPill: "bg-white/10",
-    activePill: "bg-white/20 backdrop-blur-md",
+    activePill: "bg-white/10 backdrop-blur-md",
     bar: "bg-white/80",
     footerHover: "hover:bg-white/10",
     edit: "text-white/70 hover:text-white hover:bg-white/20",
@@ -1369,7 +1369,7 @@ export default function AIChat({
 
   /** The prompt bar — rendered under the thread, or alone in the hero state. */
   const composer = (
-    <div className="p-4 sm:p-6 bg-transparent shrink-0 z-10">
+    <div className={cn("p-4 sm:p-6 bg-transparent shrink-0 z-10", isHero && "pt-3 sm:pt-4")}>
       <div className="max-w-3xl mx-auto">
         <form
           ref={composerRef}
@@ -1388,7 +1388,7 @@ export default function AIChat({
             if (e.dataTransfer.files.length) addFiles(e.dataTransfer.files);
           }}
           className={cn(
-            "relative flex flex-col gap-1 rounded-[1.5rem] p-2 transition-[box-shadow,background-color] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]",
+            "relative flex flex-col gap-2 rounded-[1.5rem] p-3 transition-[box-shadow,background-color] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]",
             styles.input,
             theme.ring,
             isDragging && "ring-2 ring-ring/50",
@@ -1465,6 +1465,7 @@ export default function AIChat({
           <div className="relative">
             <textarea
               ref={textareaRef}
+              aria-label="Ask about the attached media"
               value={inputValue}
               onChange={(e) => setInputValue(e.target.value)}
               onKeyDown={handleKeyDown}
@@ -1472,7 +1473,7 @@ export default function AIChat({
                 voice.isListening ? "" : "Ask about the attached media…"
               }
               className={cn(
-                "w-full max-h-32 bg-transparent border-none focus:outline-none text-[15px] text-foreground placeholder:text-muted-foreground resize-none py-3 px-2 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none] cursor-text transition-opacity",
+                "w-full max-h-32 bg-transparent border-none focus:outline-none text-base text-foreground placeholder:text-muted-foreground resize-none py-3 px-2 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none] cursor-text transition-opacity",
                 voice.isListening && "opacity-0 pointer-events-none",
               )}
               rows={1}
@@ -1520,22 +1521,17 @@ export default function AIChat({
 
           {/* Toolbar */}
           <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-0.5 sm:gap-1 min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
               <ComposerMenu
                 open={openMenu === "tools"}
                 onOpenChange={(open) => setOpenMenu(open ? "tools" : null)}
                 theme={theme}
                 icon={
-                  <Plus
-                    animated={false}
-                    className={cn(
-                      "w-[18px] h-[18px] transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
-                      openMenu === "tools" && "rotate-45",
-                    )}
-                  />
+                  <Paperclip animated={false} className="size-4" />
                 }
-                label="Add files or tools"
-                iconOnly
+                label="Add media"
+                highlighted={isLiquid && openMenu !== "tools"}
+                highlightClassName="bg-white/10 text-white hover:bg-white/15"
                 width="w-[280px] sm:w-[340px]"
                 boundaryRef={composerRef}
               >
@@ -1738,9 +1734,10 @@ export default function AIChat({
                   voice.isListening
                 }
                 className={cn(
-                  "p-2 sm:p-2.5 rounded-full disabled:opacity-55 shadow-sm cursor-pointer disabled:cursor-not-allowed",
+                  "size-9 flex items-center justify-center rounded-full disabled:opacity-55 shadow-sm cursor-pointer disabled:cursor-not-allowed",
                   PRESS,
                   theme.primaryBg,
+                  isLiquid && "text-primary-foreground disabled:bg-white/10 disabled:text-white/70 disabled:opacity-100 disabled:shadow-none disabled:brightness-100",
                 )}
                 title={
                   isUploading ? "Waiting for uploads to finish" : "Send message"
@@ -1751,7 +1748,7 @@ export default function AIChat({
             </div>
           </div>
         </form>
-        <p className="text-center text-[11px] font-medium text-muted-foreground mt-3 cursor-default">
+        <p className="text-center text-xs font-medium text-muted-foreground mbs-3 cursor-default">
           AI can make mistakes. Consider verifying important information.
         </p>
       </div>
@@ -1783,7 +1780,7 @@ export default function AIChat({
       <style>{MOTION_CSS}</style>
       <LiquidGlassSvgFilter />
       {variant === "liquid-glass" && (
-        <LiquidGlassBackground radius={formattedRadius ?? DEFAULT_RADIUS} />
+        <LiquidGlassBackground radius={formattedRadius ?? DEFAULT_RADIUS} subtleEdge />
       )}
 
       {/* === LEFT SIDEBAR === */}
@@ -1801,6 +1798,7 @@ export default function AIChat({
               radius={formattedRadius ?? DEFAULT_RADIUS}
               bgPosition="left center"
               showOuterShadow={false}
+              showSpecularHighlight={false}
               contrastOverlayClassName="bg-black/35 dark:bg-black/50 backdrop-blur-[2px]"
             />
           )}
@@ -1828,7 +1826,7 @@ export default function AIChat({
                 "w-full flex items-center justify-center gap-2 h-11 rounded-full font-semibold cursor-pointer",
                 PRESS,
                 variant === "liquid-glass"
-                  ? "bg-white/20 hover:bg-white/30 text-white backdrop-blur-md"
+                  ? "bg-white/20 ring-1 ring-white/20 hover:bg-white/25 text-white backdrop-blur-md"
                   : cn(theme.primaryBg, "shadow-sm", theme.shadow),
               )}
             >
@@ -1879,7 +1877,7 @@ export default function AIChat({
               return (
                 <div key={dateGroup} className="mb-5">
                   <Rise
-                    {...enter(0.08, cn("text-xs font-medium mb-2 px-3", tone.label))}
+                    {...enter(0.08, cn("text-[13px] font-medium mb-2 px-3", tone.label))}
                   >
                     {dateGroup} · {groupChats.length}
                   </Rise>
@@ -2134,7 +2132,7 @@ export default function AIChat({
                 {heroTitle}
               </h2>
               {heroSubtitle && (
-                <p className={cn("mt-2 text-sm sm:text-base", inkMuted)}>
+                <p className={cn("mbs-2 text-sm sm:text-base text-pretty", inkMuted)}>
                   {heroSubtitle}
                 </p>
               )}
@@ -3325,7 +3323,6 @@ function ComposerMenu({
   highlighted = false,
   highlightClassName,
   flourish,
-  iconOnly = false,
   width = "w-60 sm:w-64",
   boundaryRef,
   theme,
@@ -3343,8 +3340,6 @@ function ComposerMenu({
   highlightClassName?: string;
   /** Decoration layered over the trigger, e.g. a one-off flash. */
   flourish?: React.ReactNode;
-  /** Square icon trigger with `label` as its accessible name — the "+" button. */
-  iconOnly?: boolean;
   width?: string;
   /** The panel is nudged left and narrowed to stay inside this element. */
   boundaryRef?: React.RefObject<HTMLElement | null>;
@@ -3398,20 +3393,16 @@ function ComposerMenu({
   }, [open, onOpenChange]);
 
   return (
-    <div ref={ref} className={cn("relative", iconOnly ? "shrink-0" : "min-w-0")}>
+    <div ref={ref} className="relative min-w-0">
       <button
         type="button"
         onClick={() => onOpenChange(!open)}
         aria-haspopup="menu"
         aria-expanded={open}
-        title={iconOnly && typeof label === "string" ? label : undefined}
-        aria-label={iconOnly && typeof label === "string" ? label : undefined}
         className={cn(
           "relative flex items-center rounded-full text-xs font-semibold cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
           PRESS,
-          iconOnly
-            ? "size-7 sm:size-8 justify-center"
-            : "gap-1 sm:gap-1.5 h-7 sm:h-8 px-1.5 sm:pl-2 max-w-full sm:max-w-[160px] text-[11px] sm:text-xs",
+          "gap-1.5 h-9 px-2.5 max-w-full sm:max-w-[160px] text-[13px]",
           highlighted
             ? (highlightClassName ?? (isLiquid ? "bg-white/20 text-white" : cn(theme.lightBg, theme.primaryText)))
             : open
@@ -3421,18 +3412,14 @@ function ComposerMenu({
       >
         {flourish}
         <span className="shrink-0">{icon}</span>
-        {!iconOnly && (
-          <>
-            <span className="truncate">{label}</span>
-            <ChevronDown
-              animated={false}
-              className={cn(
-                "hidden sm:block w-3.5 h-3.5 shrink-0 transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
-                open && "rotate-180",
-              )}
-            />
-          </>
-        )}
+        <span className="truncate">{label}</span>
+        <ChevronDown
+          animated={false}
+          className={cn(
+            "hidden sm:block w-3.5 h-3.5 shrink-0 transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+            open && "rotate-180",
+          )}
+        />
       </button>
 
       <Presence

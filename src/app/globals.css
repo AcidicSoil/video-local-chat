@@ -15,5 +15,6 @@ body { margin: 0; background: #101622; color: #f5f7fc; }
  --color-accent-foreground: #fff;
 }
 .chat-backdrop { background: radial-gradient(ellipse at 15% 20%, #55649a, transparent 53%), radial-gradient(ellipse at 83% 84%, #254b5f, transparent 56%), #1a253b; }
-.setting-input { display:block; width:100%; margin-top:6px; padding:9px 10px; border:1px solid #ffffff20; border-radius:10px; background:#0c1320; color:#f5f7fc; font-size:13px; }
+.setting-input { display:block; width:100%; min-width:0; margin-block-start:4px; padding:6px 9px; border:1px solid #64748b; border-radius:10px; background:#0c1320; color:#f5f7fc; font-size:14px; }
+.setting-input::placeholder { color:#a9b6cd; opacity:1; }
 .setting-input:focus-visible, button:focus-visible { outline:2px solid #a7b8ff; outline-offset:2px; }

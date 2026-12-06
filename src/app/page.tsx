@@ -73,7 +73,7 @@ export default function Page(){
  }
  return <main className="flex h-dvh min-h-0 flex-col gap-3 overflow-hidden p-3 sm:p-4">
   <header className="flex shrink-0 items-center justify-between gap-4 px-1">
-   <div className="flex items-center gap-3"><div className="grid size-10 place-items-center rounded-2xl border border-white/15 bg-white/10"><Film size={20}/></div><div><h1 className="text-base font-semibold">Local Vision Chat</h1><p className="text-xs text-slate-400">Video & screenshot analysis</p></div></div>
+   <div className="flex items-center gap-3"><div className="grid size-10 place-items-center rounded-2xl border border-white/15 bg-white/10"><Film size={20}/></div><div><h1 className="text-base font-semibold">Local Vision Chat</h1><p className="text-[13px] text-slate-300">Video & screenshot analysis</p></div></div>
    <div className="flex items-center gap-2"><span className="hidden items-center gap-2 text-xs text-emerald-200 sm:flex"><ShieldCheck size={14}/>Local only</span>
     {(["settings","results"] as const).map(p=><Button key={p} onClick={()=>setPanel(v=>v===p?null:p)} aria-pressed={panel===p} className="flex items-center gap-2 rounded-xl border border-white/15 bg-white/10 px-3 py-2 text-sm">{p==="settings"?<Settings2 size={16}/>:<FileText size={16}/>} {p==="settings"?"Settings":"Results"}</Button>)}</div>
   </header>
@@ -81,12 +81,12 @@ export default function Page(){
    <section className="min-h-0 min-w-0 flex-1 overflow-hidden rounded-3xl bg-[#1d293a]" aria-label="Media chat">
     {ready&&<AIChat variant="liquid-glass" color="#a7b8ff" showSidebar heroTitle="Analyze your media" heroSubtitle="Drop videos, clips, or screenshots. Ask about what happens in them." models={engines} efforts={[{id:"medium",label:"Configured",level:2}]} defaultModelId={settings.engine} onModelChange={m=>update("engine",m.id as Settings["engine"])} onChatChange={setActiveChat} onVideoTime={(edge,seconds)=>{update(edge,seconds);setPanel("settings");}} tools={tools} accept=".mp4,.mkv,.mov,.webm,.m4v,.avi,.png,.jpg,.jpeg,.webp" maxFiles={200} uploadFile={upload} onSend={send} className="h-full w-full"/>}
    </section>
-   {panel&&<aside className="absolute inset-y-0 right-0 z-30 w-[min(340px,90vw)] shrink-0 overflow-auto rounded-2xl border border-white/10 bg-[#151e2d] p-4 shadow-xl lg:static lg:w-80 lg:shadow-none" aria-label={panel==="settings"?"Analysis settings":"Analysis results"}>
-    <h2 className="mb-4 text-sm font-semibold">{panel==="settings"?"Analysis settings":"Analysis results"}</h2>
+   {panel&&<aside className="absolute inset-y-0 right-0 z-30 w-[min(340px,90vw)] shrink-0 overflow-auto rounded-2xl border border-white/10 bg-[#151e2d] px-4 pt-4 pb-6 scroll-pb-6 shadow-xl lg:static lg:w-80 lg:shadow-none" aria-label={panel==="settings"?"Analysis settings":"Analysis results"}>
+    <h2 className="mb-3 text-base font-semibold">{panel==="settings"?"Analysis settings":"Analysis results"}</h2>
     {panel==="settings"?<SettingsPanel settings={settings} onChange={setSettings} inventory={inventory} inventoryError={inventoryError} onRefresh={refreshInventory} busy={busy}/>:<ResultsPanel results={results[activeChat]??[]}/>}
    </aside>}
   </div>
-  <footer className="flex min-h-8 shrink-0 items-center justify-between gap-3 px-1"><p aria-live="polite" className="min-w-0 truncate text-xs text-slate-400" title={progress}>{progress}</p>
+  <footer className="flex min-h-8 shrink-0 items-center justify-between gap-3 px-1"><p aria-live="polite" className="min-w-0 truncate text-[13px] text-slate-300" title={progress}>{progress}</p>
    {busy?<Button onClick={()=>controller.current?.abort()} className="flex items-center gap-2 rounded-lg bg-red-400/15 px-3 py-1.5 text-xs text-red-200"><Square size={12}/>Stop</Button>:failed&&<Button onClick={()=>{if(lastRequest.current)void send(lastRequest.current.payload,lastRequest.current.onText);}} className="flex items-center gap-2 rounded-lg border border-white/15 px-3 py-1.5 text-xs"><RotateCcw size={12}/>Retry</Button>}
   </footer>
  </main>;
