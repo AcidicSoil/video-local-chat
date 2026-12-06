@@ -1,6 +1,6 @@
 import {sameOrigin} from "@/lib/origin";
 import {createUIMessageStream,createUIMessageStreamResponse} from "ai";
-import {analyze} from "@/lib/media";
+import {analyze,followUp} from "@/lib/media";
 import {parseSettings} from "@/lib/settings";
 export const runtime="nodejs";
 export async function POST(request:Request){
@@ -8,16 +8,19 @@ export async function POST(request:Request){
   try{
     const body=await request.json();
     const ids=body.ids;
-    if(!Array.isArray(ids)||!ids.length||ids.length>30||ids.some(id=>typeof id!=="string"))throw new Error("Attach media first.");
+    const refs=Array.isArray(body.refs)?body.refs:[];
+    if(!Array.isArray(ids)||(!ids.length&&!refs.length)||ids.length>200||ids.some(id=>typeof id!=="string"))throw new Error("Attach media first.");
     const prompt=typeof body.prompt==="string"?body.prompt.slice(0,16000):"Describe the media.";
     const settings=parseSettings(body.settings);
+    if(refs.length>12||refs.some((r:unknown)=>!r||typeof r!=="object"||!("id" in r)||!("engine" in r)))throw new Error("Invalid report references");
     const stream=createUIMessageStream({
       execute:async({writer})=>{
         writer.write({type:"start"});
         writer.write({type:"text-start",id:"report"});
-        await analyze(ids,prompt,settings,request.signal,
-          (text)=>writer.write({type:"data-progress",data:{text},transient:true}),
-          (text)=>writer.write({type:"text-delta",id:"report",delta:text}));
+        const progress=(text:string)=>writer.write({type:"data-progress",data:{text},transient:true});
+        const report=(text:string)=>writer.write({type:"text-delta",id:"report",delta:text});
+        if(ids.length)await analyze(ids,prompt,settings,request.signal,progress,report,(result)=>writer.write({type:"data-result",data:result}));
+        else await followUp(refs,prompt,typeof body.history==="string"?body.history:"",settings,request.signal,progress,report);
         writer.write({type:"text-end",id:"report"});
         writer.write({type:"finish",finishReason:"stop"});
       },

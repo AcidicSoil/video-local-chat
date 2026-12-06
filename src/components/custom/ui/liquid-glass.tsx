@@ -14,7 +14,7 @@ export function LiquidGlassSvgFilter({
   id = "glass-blur-ai",
   baseFrequency = "0.003 0.007",
   scale = 200,
-  bgImage = "https://res.cloudinary.com/dodndg7ai/image/upload/f_webp,q_auto,w_1200,c_limit/v1790146209/photo-1470071459604-3b5ec3a7fe05-1790146212205.jpg",
+  bgImage = "/workspace-glass.svg",
 }: LiquidGlassSvgFilterProps) {
   return (
     <>
@@ -118,7 +118,7 @@ export function LiquidGlassBackground({
   className,
   style,
   radius,
-  bgImage = "https://res.cloudinary.com/dodndg7ai/image/upload/f_webp,q_auto,w_1200,c_limit/v1790146209/photo-1470071459604-3b5ec3a7fe05-1790146212205.jpg",
+  bgImage = "/workspace-glass.svg",
   filterId = "glass-blur-ai",
   showSpecularHighlight = true,
   contrastOverlayClassName = "bg-black/30 dark:bg-black/45 backdrop-blur-[2px]",

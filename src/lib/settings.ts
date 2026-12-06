@@ -1,20 +1,53 @@
 export type Engine = "crv-local" | "cvv-local" | "both";
-export type Settings = {engine:Engine; frames?:number; batch:number; overwrite:boolean; grouped:boolean; model:string; frameWidth?:number; whisperModel:string};
-function integer(value:unknown,min:number,max:number):number|undefined {
-  if(value === undefined || value === "") return undefined;
-  if(typeof value !== "number" || !Number.isInteger(value) || value<min || value>max) throw new Error("Invalid numeric setting");
+export type Settings = {
+  engine:Engine; frames?:number; batch:number; overwrite:boolean; grouped:boolean;
+  model:string; frameWidth?:number; whisperModel:string; server:string;
+  from?:number; to?:number; scene?:number; fpsFloor?:number; dedup?:number; dedupWindow?:number;
+  adaptive:boolean; textAnchors:boolean; noTranscribe:boolean; language:string; speakers:boolean;
+  grid:boolean; viewer:boolean; keepAudio:boolean; extractionReport:boolean; outputFolder:string;
+};
+function number(value:unknown,min:number,max:number,integer=false):number|undefined {
+  if(value===undefined||value==="")return undefined;
+  if(typeof value!=="number"||!Number.isFinite(value)||value<min||value>max||(integer&&!Number.isInteger(value)))throw new Error("Invalid numeric setting");
   return value;
 }
+function string(value:unknown,max=200):string {
+  const result=typeof value==="string"?value.trim():"";
+  if(result.length>max||result.startsWith("-")||/[\x00-\x1f]/.test(result))throw new Error("Invalid text setting");
+  return result;
+}
 export function parseSettings(input:unknown):Settings {
-  const raw = (input ?? {}) as Record<string,unknown>;
-  const engine = raw.engine ?? "crv-local";
-  if(engine !== "crv-local" && engine !== "cvv-local" && engine !== "both") throw new Error("Unsupported engine");
-  const model = typeof raw.model === "string" ? raw.model.trim() : "";
-  if(model.length > 200 || model.startsWith("-")) throw new Error("Invalid model");
-  const whisperModel=typeof raw.whisperModel==="string"?raw.whisperModel:"";
-  if(whisperModel && !["tiny","base","small","medium","large","turbo"].includes(whisperModel)) throw new Error("Invalid whisper model");
-  return {engine,frames:integer(raw.frames,2,2000),batch:integer(raw.batch,1,4)??2,overwrite:raw.overwrite===true,grouped:raw.grouped===true,model,frameWidth:integer(raw.frameWidth,128,8192),whisperModel};
+  const r=(input??{}) as Record<string,unknown>;
+  const engine=r.engine??"crv-local";
+  if(engine!=="crv-local"&&engine!=="cvv-local"&&engine!=="both")throw new Error("Unsupported engine");
+  const server=string(r.server);
+  if(server){
+    const u=new URL(server);
+    if(u.protocol!=="http:"||!["localhost","127.0.0.1","[::1]"].includes(u.hostname)||u.username||u.password||u.search||u.hash||u.pathname!=="/")throw new Error("Use a local HTTP server base URL");
+  }
+  const from=number(r.from,0,864000),to=number(r.to,0,864000);
+  if(to!==undefined&&to<=(from??0))throw new Error("End must be later than start");
+  const whisperModel=string(r.whisperModel);
+  const language=string(r.language,16);
+  if(language&&!/^[a-z]{2,3}(-[A-Za-z]{2,8})?$|^auto$/.test(language))throw new Error("Invalid transcription language");
+  const outputFolder=string(r.outputFolder,512);
+  if(outputFolder&&!/^\/[\w .~@+()/-]+$/.test(outputFolder))throw new Error("Output directory must be an absolute local path");
+  return {engine,server,from,to,model:string(r.model),frames:number(r.frames,2,2000,true),batch:number(r.batch,1,4,true)??2,
+    overwrite:r.overwrite===true,grouped:r.grouped===true,frameWidth:number(r.frameWidth,128,8192,true),whisperModel,
+    scene:number(r.scene,0,1),fpsFloor:number(r.fpsFloor,0.01,3600),dedup:number(r.dedup,0,100),dedupWindow:number(r.dedupWindow,1,1000,true),
+    adaptive:r.adaptive===true,textAnchors:r.textAnchors===true,noTranscribe:r.noTranscribe===true,language,speakers:r.speakers===true,
+    grid:r.grid===true,viewer:r.viewer===true,keepAudio:r.keepAudio===true,extractionReport:r.extractionReport===true,outputFolder};
 }
 export function videoArgs(source:string,out:string,prompt:string,s:Settings,engine:Exclude<Engine,"both">="crv-local"):string[] {
-  return [source,"--out",out,"--why",prompt,...(s.frames?["--frames",String(s.frames)]:[]),"--batch",String(s.batch),...(s.model?["--model",s.model]:[]),...(s.overwrite?["--overwrite"]:[]),...(engine==="crv-local"&&s.frameWidth?["--frame-width",String(s.frameWidth)]:[]),...(s.whisperModel?["--whisper-model",s.whisperModel]:[])];
+  const a=[source,"--out",out,"--why",prompt];
+  const add=(flag:string,value:string|number|undefined)=>{if(value!==undefined&&value!=="")a.push(flag,String(value));};
+  add("--frames",s.frames);add("--batch",s.batch);add("--model",s.model);if(s.overwrite)a.push("--overwrite");
+  if(engine==="crv-local")add("--frame-width",s.frameWidth);
+  add("--whisper-model",s.whisperModel);add("--server",s.server);
+  if(engine==="crv-local"){
+    add("--from",s.from);add("--to",s.to);add("--scene",s.scene);add("--fps-floor",s.fpsFloor);
+    add("--dedup-threshold",s.dedup);add("--dedup-window",s.dedupWindow);add("--lang",s.language);
+    for(const [enabled,flag] of [[s.adaptive,"--adaptive"],[s.textAnchors,"--text-anchors"],[s.noTranscribe,"--no-transcribe"],[s.speakers&&!s.noTranscribe,"--speakers"],[s.grid,"--grid"],[s.viewer,"--viewer"],[s.keepAudio,"--keep-audio"],[s.extractionReport,"--report"]] as const)if(enabled)a.push(flag);
+  }
+  return a;
 }

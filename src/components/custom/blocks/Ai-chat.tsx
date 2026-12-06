@@ -297,7 +297,7 @@ export type ComposerTool = {
   label: string;
   description?: string;
   icon?: React.ReactNode;
-  action?: "upload" | "mention";
+  action?: "upload" | "directory" | "mention";
 };
 
 /** What `onSend` receives — everything the composer knows when a prompt goes out. */
@@ -309,6 +309,8 @@ export type SendPayload = {
   /** Tools named in the prompt as `@Label`, in the order they appear. */
   tools: ComposerTool[];
   previousAttachments?: MessageAttachment[];
+  chatId: string;
+  history: Message[];
 };
 
 /**
@@ -658,7 +660,9 @@ function ChatMessage({
           {msg.attachments && msg.attachments.length > 0 && (
             <div className={cn("flex flex-wrap gap-2", msg.content && "mb-3")}>
               {msg.attachments.map((file) =>
-                file.previewUrl && file.type.startsWith("image/") ? (
+                file.assetId && file.type.startsWith("video/") ? (
+                  <video key={file.id} controls preload="metadata" src={"/api/media/"+file.assetId} className="max-h-64 max-w-full rounded-xl" aria-label={file.name}/>
+                ) : file.previewUrl && file.type.startsWith("image/") ? (
                   <img
                     key={file.id}
                     src={file.previewUrl}
@@ -848,7 +852,11 @@ export default function AIChat({
   tools = defaultTools,
   rounded,
   className,
+  onChatChange,
+  onVideoTime,
 }: {
+  onChatChange?: (id:string) => void;
+  onVideoTime?: (edge:"from"|"to",seconds:number)=>void;
   chatHistory?: readonly ChatThread[];
   initialMessages?: readonly Message[];
   variant?: AIChatVariant;
@@ -932,7 +940,7 @@ export default function AIChat({
   // Without a sidebar there is nothing to pick a thread from, so an empty
   // history starts one conversation seeded with `initialMessages`.
   const [threads] = useState<readonly ChatThread[]>(() =>
-    chatHistory.length === 0 && !showSidebar
+    chatHistory.length === 0
       ? [{ id: "conversation", title: "New Conversation", date: "Today" }]
       : chatHistory,
   );
@@ -947,24 +955,28 @@ export default function AIChat({
   >(() => {
     const map: Record<string | number, Message[]> = {};
     threads.forEach((chat, index) => {
-      map[chat.id] =
-        index === 0
-          ? [...initialMessages]
-          : [
-              {
-                id: `welcome-${chat.id}`,
-                role: "ai",
-                content: `Hello! You are viewing the chat: "${chat.title}". How can I help you further?`,
-                time: new Date().toLocaleTimeString([], {
-                  hour: "2-digit",
-                  minute: "2-digit",
-                }),
-              },
-            ];
+      map[chat.id] = index === 0 ? [...initialMessages] : [];
     });
     return map;
   });
 
+  const [storageReady,setStorageReady]=useState(false);
+  useEffect(()=>{
+    try {
+      const raw=localStorage.getItem("local-vision-chats-v1");
+      if(raw){
+        const saved=JSON.parse(raw);
+        if(Array.isArray(saved.chats)&&saved.messagesMap){
+          setChats(saved.chats);setMessagesMap(saved.messagesMap);setActiveChatId(saved.activeChatId??saved.chats[0]?.id??null);
+        }
+      }
+    }catch{}
+    setStorageReady(true);
+  },[]);
+  useEffect(()=>{
+    if(storageReady)try{localStorage.setItem("local-vision-chats-v1",JSON.stringify({chats,messagesMap,activeChatId}));}catch{}
+  },[storageReady,chats,messagesMap,activeChatId]);
+  useEffect(()=>{if(activeChatId!==null)onChatChange?.(String(activeChatId));},[activeChatId,onChatChange]);
   const [inputValue, setInputValue] = useState("");
   const [isTyping, setIsTyping] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
@@ -989,6 +1001,7 @@ export default function AIChat({
 
   const composerRef = useRef<HTMLFormElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const directoryInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const abortControllers = useRef(new Map<string, AbortController>());
 
@@ -1035,15 +1048,17 @@ export default function AIChat({
       prev.map((a) => (a.id === id ? { ...a, ...patch } : a)),
     );
 
-  const addFiles = (incoming: FileList | File[]) => {
+  const addFiles = async (incoming: FileList | File[]) => {
     const room = Math.max(0, maxFiles - attachments.length);
     const next: PendingAttachment[] = Array.from(incoming)
+      .filter(file=>/\.(mp4|mkv|mov|webm|m4v|avi|png|jpe?g|webp)$/i.test(file.name))
+      .sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}))
       .slice(0, room)
       .map((file) => ({
         id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
         name: file.name,
         size: file.size,
-        type: file.type,
+        type: file.type || (/\.(png|jpe?g|webp)$/i.test(file.name)?"image/jpeg":"video/mp4"),
         previewUrl: file.type.startsWith("image/")
           ? URL.createObjectURL(file)
           : undefined,
@@ -1056,28 +1071,25 @@ export default function AIChat({
     setAttachments((prev) => [...prev, ...next]);
 
     const upload = uploadFile ?? simulateUpload;
-    next.forEach((att) => {
-      const controller = new AbortController();
-      abortControllers.current.set(att.id, controller);
-      upload(
-        att.file,
-        (pct) => updateAttachment(att.id, { progress: pct }),
-        controller.signal,
-      )
-        .then((assetId) => updateAttachment(att.id, { progress: 100, status: "done", assetId: assetId || undefined }))
-        .catch((err: unknown) => {
-          if ((err as { name?: string })?.name !== "AbortError")
-            updateAttachment(att.id, { status: "error" });
-        })
-        .finally(() => abortControllers.current.delete(att.id));
-    });
+    for(const att of next)abortControllers.current.set(att.id,new AbortController());
+    for(const att of next){
+      const controller=abortControllers.current.get(att.id);
+      if(!controller||controller.signal.aborted)continue;
+      try{
+        const assetId=await upload(att.file,pct=>updateAttachment(att.id,{progress:pct}),controller.signal);
+        if(att.previewUrl)URL.revokeObjectURL(att.previewUrl);
+        updateAttachment(att.id,{progress:100,status:"done",assetId:assetId||undefined,previewUrl:assetId?"/api/media/"+assetId:att.previewUrl});
+      }catch(err){
+        if((err as {name?:string})?.name!=="AbortError")updateAttachment(att.id,{status:"error"});
+      }finally{abortControllers.current.delete(att.id);}
+    }
   };
 
   const removeAttachment = (id: string) => {
     abortControllers.current.get(id)?.abort();
     setAttachments((prev) => {
       const target = prev.find((a) => a.id === id);
-      if (target?.previewUrl) URL.revokeObjectURL(target.previewUrl);
+      if (target?.previewUrl?.startsWith("blob:")) URL.revokeObjectURL(target.previewUrl);
       return prev.filter((a) => a.id !== id);
     });
   };
@@ -1085,6 +1097,7 @@ export default function AIChat({
   /** Runs a "+" menu row: open the picker, or write `@Label` at the caret. */
   const runTool = (tool: ComposerTool) => {
     setOpenMenu(null);
+    if(tool.action==="directory"){directoryInputRef.current?.click();return;}
     if (tool.action === "upload") {
       fileInputRef.current?.click();
       return;
@@ -1130,7 +1143,7 @@ export default function AIChat({
   };
 
   const maxEffortLevel = Math.max(...efforts.map((e) => e.level));
-  const isMaxEffort = selectedEffort.level >= maxEffortLevel;
+  const isMaxEffort = efforts.length > 1 && selectedEffort.level >= maxEffortLevel;
   const selectedTier = modelTier(selectedModel);
   const tierLook = selectedTier && TIERS[selectedTier];
 
@@ -1141,6 +1154,7 @@ export default function AIChat({
   }, [activeMessages, isTyping]);
 
   const handleNewChat = () => {
+    if(isTyping||isUploading)return;
     const newId = Date.now();
     const newChat = { id: newId, title: "New Conversation", date: "Today" };
 
@@ -1148,20 +1162,7 @@ export default function AIChat({
     setMessagesMap((prev) => ({
       ...prev,
       // Without a sidebar a new thread starts at the hero, not at a greeting.
-      [newId]: showSidebar
-        ? [
-            {
-              id: Date.now() + 1,
-              role: "ai",
-              content:
-                "Hello! I am your AI assistant. How can I help you today?",
-              time: new Date().toLocaleTimeString([], {
-                hour: "2-digit",
-                minute: "2-digit",
-              }),
-            },
-          ]
-        : [],
+      [newId]: [],
     }));
     setActiveChatId(newId);
     if (typeof window !== "undefined" && window.innerWidth < 1024)
@@ -1169,7 +1170,7 @@ export default function AIChat({
   };
 
   const handleSelectChat = (id: string | number) => {
-    if (editingChatId) return;
+    if (editingChatId||isTyping||isUploading) return;
     setActiveChatId(id);
     if (typeof window !== "undefined" && window.innerWidth < 1024)
       setIsSidebarOpen(false);
@@ -1202,6 +1203,7 @@ export default function AIChat({
 
   const handleDeleteChat = (id: string | number, e: React.MouseEvent) => {
     e.stopPropagation();
+    if(isTyping||isUploading)return;
     const updatedChats = chats.filter((c) => c.id !== id);
     setChats(updatedChats);
 
@@ -1243,7 +1245,7 @@ export default function AIChat({
     };
 
     const mentioned = tools
-      .filter((t) => t.action !== "upload" && content.includes(mentionFor(t)))
+      .filter((t) => t.action !== "upload" && t.action !== "directory" && content.includes(mentionFor(t)))
       .sort(
         (a, b) =>
           content.indexOf(mentionFor(a)) - content.indexOf(mentionFor(b)),
@@ -1260,7 +1262,7 @@ export default function AIChat({
           ? {
               ...c,
               title:
-                inputValue.slice(0, 25) + (inputValue.length > 25 ? "..." : ""),
+                (content||sent[0]?.name||"Analysis").slice(0,40),
             }
           : c,
       ),
@@ -1282,7 +1284,7 @@ export default function AIChat({
     try {
       if (!onSend) throw new Error("Analysis backend not configured.");
       const previousAttachments = [...(messagesMap[activeChatId] || [])].reverse().find(m => m.role === "user" && m.attachments?.length)?.attachments;
-      await onSend({content, attachments: sent, model: selectedModel, effort: selectedEffort, tools: mentioned, previousAttachments}, update);
+      await onSend({content, attachments: sent, model: selectedModel, effort: selectedEffort, tools: mentioned, previousAttachments, chatId:String(activeChatId), history:messagesMap[activeChatId]||[]}, update);
     } catch (error) {
       update(error instanceof Error ? error.message : "Analysis failed.");
     } finally {
@@ -1363,7 +1365,7 @@ export default function AIChat({
     hideListPill();
   }, [chats, hideListPill]);
 
-  const isHero = !showSidebar && activeMessages.length === 0 && !isTyping;
+  const isHero = activeMessages.length === 0 && !isTyping;
 
   /** The prompt bar — rendered under the thread, or alone in the hero state. */
   const composer = (
@@ -1410,6 +1412,7 @@ export default function AIChat({
             }}
           />
 
+          <input ref={directoryInputRef} type="file" multiple {...{webkitdirectory:""}} className="hidden" onChange={e=>{if(e.target.files?.length)void addFiles(e.target.files);e.target.value="";}} />
           {/* Drop hint */}
           <Presence
             show={isDragging}
@@ -1452,6 +1455,12 @@ export default function AIChat({
             )}
           </Presence>
 
+          {attachments.filter(a=>a.assetId&&a.type.startsWith("video/")).slice(0,1).map(a=><div key={a.id} className="mb-2 flex flex-col gap-2">
+            <video controls preload="metadata" src={"/api/media/"+a.assetId} className="max-h-48 max-w-full self-start rounded-lg" aria-label={a.name} />
+            <div className="flex gap-2 text-xs">
+              {(["from","to"] as const).map(edge=><button key={edge} type="button" className="rounded-md border border-white/20 px-2 py-1" onClick={e=>{const player=e.currentTarget.parentElement?.previousElementSibling as HTMLVideoElement|undefined;if(player)onVideoTime?.(edge,Math.round(player.currentTime*1000)/1000);}}>Use current time as {edge==="from"?"start":"end"}</button>)}
+            </div>
+          </div>)}
           {/* Prompt / listening surface */}
           <div className="relative">
             <textarea
@@ -1460,7 +1469,7 @@ export default function AIChat({
               onChange={(e) => setInputValue(e.target.value)}
               onKeyDown={handleKeyDown}
               placeholder={
-                voice.isListening ? "" : "Message the AI Assistant..."
+                voice.isListening ? "" : "Ask about the attached media…"
               }
               className={cn(
                 "w-full max-h-32 bg-transparent border-none focus:outline-none text-[15px] text-foreground placeholder:text-muted-foreground resize-none py-3 px-2 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none] cursor-text transition-opacity",
@@ -1600,7 +1609,7 @@ export default function AIChat({
                   )
                 }
                 label={selectedModel.name}
-                heading="Model"
+                heading="Analysis engine"
                 highlighted={!!tierLook}
                 highlightClassName={tierLook ? tierLook.pill : undefined}
                 flourish={
@@ -1651,7 +1660,7 @@ export default function AIChat({
                 })}
               </ComposerMenu>
 
-              <ComposerMenu
+              {efforts.length>1&&(              <ComposerMenu
                 open={openMenu === "effort"}
                 onOpenChange={(open) => setOpenMenu(open ? "effort" : null)}
                 theme={theme}
@@ -1716,51 +1725,16 @@ export default function AIChat({
                     theme={theme}
                   />
                 </div>
-              </ComposerMenu>
+              </ComposerMenu>)}
             </div>
 
             <div className="flex items-center gap-1 shrink-0">
-              <button
-                type="button"
-                onClick={() => {
-                  voice.toggle();
-                  if (voice.isListening) textareaRef.current?.focus();
-                }}
-                title={voice.isListening ? "Stop listening" : "Dictate"}
-                aria-pressed={voice.isListening}
-                className={cn(
-                  "relative p-1.5 sm:p-2 rounded-full cursor-pointer",
-                  PRESS,
-                  voice.isListening
-                    ? cn("text-white shadow-md", theme.primaryBg)
-                    : isLiquid
-                      ? "text-white/80 hover:text-white hover:bg-white/15"
-                      : cn("text-muted-foreground hover:text-foreground", WELL_HOVER),
-                )}
-              >
-                {voice.isListening && (
-                  <>
-                    <span
-                      className={cn(
-                        "absolute inset-0 rounded-full animate-ping motion-reduce:animate-none opacity-40",
-                        theme.primaryBg,
-                      )}
-                    />
-                    <span
-                      className={cn(
-                        "absolute -inset-1 rounded-full opacity-30 blur-sm",
-                        theme.primaryBg,
-                      )}
-                    />
-                  </>
-                )}
-                <Mic className="relative w-4 h-4 sm:w-5 sm:h-5" />
-              </button>
+
               <button
                 type="submit"
                 disabled={
                   (!inputValue.trim() && attachments.length === 0) ||
-                  isUploading ||
+                  isUploading || isTyping || attachments.some(a=>a.status==="error") ||
                   voice.isListening
                 }
                 className={cn(
@@ -1800,7 +1774,7 @@ export default function AIChat({
           ...dynamicRadiusStyle,
         }}
       className={cn(
-        "w-full max-w-full h-[650px] sm:h-[750px] flex overflow-hidden relative font-sans box-border transition-colors duration-300 isolate [contain:paint] [transform:translateZ(0)]",
+        "w-full max-w-full h-full min-h-0 flex overflow-hidden relative font-sans box-border transition-colors duration-300 isolate [contain:paint] [transform:translateZ(0)]",
         typeof rounded === "string" && !formatRadius(rounded) ? rounded : "",
         styles.wrapper,
         className,
