@@ -12,7 +12,7 @@ loader.exec_module(runtime)
 profiles = {}
 models = set()
 for profile in ("crv", "cvv"):
-    config = runtime.load_model_profile(profile)
+    config = runtime.load_model_profile(profile, sys.argv[1] if len(sys.argv) > 1 else None)
     profiles[profile] = {key: config[key] for key in ("model", "server", "whisper_model", "output_dir") if key in config}
     for root in runtime.model_roots(config):
         if not root.is_dir():

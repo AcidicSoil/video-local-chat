@@ -22,3 +22,29 @@ test("rejects invalid time window and non-local server",()=>{
   assert.throws(()=>parseSettings({server:"https://example.com"}));
   assert.throws(()=>parseSettings({scene:2}));
 });
+test("remaining wrapper options reach only supported engines",()=>{
+ const s=parseSettings({engine:"both",config:"/home/user/model profiles.yaml",losslessCut:true,knowledgeBase:"/home/user/Notes",cookies:"/home/user/cookies.txt",cookiesFromBrowser:"",ytDlpArgs:"-S\nres:1080\n--remote-components\nejs:github"});
+ const crv=videoArgs("https://example.com/video","out","focus",s,"crv-local");
+ for(const pair of [["--config","/home/user/model profiles.yaml"],["--export","llc"],["--kb","/home/user/Notes"],["--cookies","/home/user/cookies.txt"]]){
+  assert.deepEqual(crv.slice(crv.indexOf(pair[0]),crv.indexOf(pair[0])+2),pair);
+ }
+ for(const token of ["-S","res:1080","--remote-components","ejs:github"])assert.ok(crv.includes("--yt-dlp-arg="+token));
+ const cvv=videoArgs("https://example.com/video","out","focus",s,"cvv-local");
+ assert.ok(cvv.includes("--config"));
+ for(const flag of ["--export","--kb","--cookies","--yt-dlp-arg=-S"])assert.ok(!cvv.includes(flag));
+});
+test("browser cookies and download overrides are restricted to CRV URLs",()=>{
+ const s=parseSettings({cookiesFromBrowser:"firefox",ytDlpArgs:"--format=bv*+ba/b"});
+ const url=videoArgs("https://example.com/video","out","focus",s);
+ assert.deepEqual(url.slice(-4),["--cookies-from-browser","firefox","--yt-dlp-arg=--format","--yt-dlp-arg=bv*+ba/b"]);
+ assert.ok(!videoArgs("a.mp4","out","focus",s).includes("--cookies-from-browser"));
+});
+test("rejects unsafe downloader options, incompatible settings and invalid paths",()=>{
+ for(const ytDlpArgs of ["--exec\ntouch /tmp/oops","--config-locations=/tmp/config","--format\n--exec","--remote-components\nunknown","--output\n/tmp/a","--format","--plugin-dirs\n/tmp/plugins"])assert.throws(()=>parseSettings({ytDlpArgs}),ytDlpArgs);
+ for(const input of [{config:"relative.yaml"},{config:"/tmp/config.txt"},{knowledgeBase:"relative"},{cookies:"/tmp/cookies",cookiesFromBrowser:"chrome"},{cookiesFromBrowser:"unknown"},{grouped:true,losslessCut:true},{grouped:true,knowledgeBase:"/tmp/kb"},{grouped:true,keepAudio:true},{grouped:true,extractionReport:true}])assert.throws(()=>parseSettings(input));
+});
+test("supports native frame width and CVV single-frame sampling",()=>{
+ assert.ok(videoArgs("a.mp4","out","focus",parseSettings({frameWidth:0})).includes("0"));
+ assert.equal(parseSettings({engine:"cvv-local",frames:1}).frames,1);
+ assert.throws(()=>parseSettings({engine:"both",frames:1}));
+});

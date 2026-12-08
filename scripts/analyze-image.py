@@ -9,12 +9,12 @@ spec = importlib.util.spec_from_loader(loader.name, loader)
 runtime = importlib.util.module_from_spec(spec)
 sys.modules[loader.name] = runtime
 loader.exec_module(runtime)
-source, destination, prompt, model, overwrite, server = sys.argv[1:]
+source, destination, prompt, model, overwrite, server, *config = sys.argv[1:]
 out = Path(destination)
 report = out / "analysis.md"
 if overwrite != "1" and report.is_file() and report.stat().st_size:
     sys.exit(0)
-args = argparse.Namespace(model=model or None, config=None, server=server or None)
+args = argparse.Namespace(model=model or None, config=(config[0] or None) if config else None, server=server or None)
 runtime.apply_model_config(args, "crv")
 runtime.preflight_model(args.server, args.model, args.model_settings)
 with runtime.local_model(args.server, args.model, args.model_settings) as active:

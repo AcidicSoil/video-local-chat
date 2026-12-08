@@ -29,13 +29,14 @@ export default function Page(){
  const [failed,setFailed]=useState(false);
  const controller=useRef<AbortController|null>(null);
  const lastRequest=useRef<{payload:SendPayload;onText:(text:string)=>void}|null>(null);
- const refreshInventory=useCallback(async()=>{
-  try{const res=await fetch("/api/inventory");if(!res.ok)throw new Error("Inventory unavailable");setInventory(await res.json());setInventoryError("");}
+ const refreshInventory=useCallback(async(config="")=>{
+  try{const res=await fetch("/api/inventory"+(config?"?config="+encodeURIComponent(config):""));if(!res.ok)throw new Error("Inventory unavailable");setInventory(await res.json());setInventoryError("");}
   catch(e){setInventoryError(String(e));}
  },[]);
  useEffect(()=>{
-  try{const s=localStorage.getItem("local-vision-settings-v1");if(s)setSettings(parseSettings(JSON.parse(s)));const r=localStorage.getItem("local-vision-results-v1");if(r)setResults(JSON.parse(r));}catch{}
-  setReady(true);void refreshInventory();
+  let config="";
+  try{const s=localStorage.getItem("local-vision-settings-v1");if(s){const saved=parseSettings(JSON.parse(s));setSettings(saved);config=saved.config??"";}const r=localStorage.getItem("local-vision-results-v1");if(r)setResults(JSON.parse(r));}catch{}
+  setReady(true);void refreshInventory(config);
  },[refreshInventory]);
  useEffect(()=>{if(ready)try{localStorage.setItem("local-vision-settings-v1",JSON.stringify(settings));localStorage.setItem("local-vision-results-v1",JSON.stringify(results));}catch{}},[ready,settings,results]);
  const update=<K extends keyof Settings>(key:K,value:Settings[K])=>setSettings(s=>({...s,[key]:value}));
@@ -84,7 +85,7 @@ export default function Page(){
    </section>
    {panel&&<aside className="absolute inset-y-0 right-0 z-30 w-[min(340px,90vw)] shrink-0 overflow-auto rounded-2xl border border-white/10 bg-[#151e2d] px-4 pt-4 pb-6 scroll-pb-6 shadow-xl lg:static lg:w-80 lg:shadow-none" aria-label={panel==="settings"?"Analysis settings":"Analysis results"}>
     <h2 className="mb-3 text-base font-semibold">{panel==="settings"?"Analysis settings":"Analysis results"}</h2>
-    {panel==="settings"?<SettingsPanel settings={settings} onChange={setSettings} inventory={inventory} inventoryError={inventoryError} onRefresh={refreshInventory} busy={busy}/>:<ResultsPanel results={results[activeChat]??[]}/>}
+    {panel==="settings"?<SettingsPanel settings={settings} onChange={setSettings} inventory={inventory} inventoryError={inventoryError} onRefresh={()=>void refreshInventory(settings.config)} busy={busy}/>:<ResultsPanel results={results[activeChat]??[]}/>}
    </aside>}
   </div>
   <footer className="flex min-h-8 shrink-0 items-center justify-between gap-3 px-1"><p aria-live="polite" className="min-w-0 truncate text-[13px] text-slate-300" title={progress}>{progress}</p>
