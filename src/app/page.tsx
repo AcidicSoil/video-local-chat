@@ -2,14 +2,14 @@
 import {useCallback,useEffect,useRef,useState} from "react";
 import {DefaultChatTransport} from "ai";
 import {Button} from "@ui-sdk/react/button";
-import {Film,FolderOpen,Paperclip,Settings2,Square,ShieldCheck,FileText,RotateCcw} from "lucide-react";
+import {Film,FolderOpen,Paperclip,Settings2,Square,ShieldCheck,FileText,RotateCcw,Link2} from "lucide-react";
 import AIChat,{type SendPayload,type UploadHandler} from "@/components/custom/blocks/Ai-chat";
 import {parseSettings,type Settings} from "@/lib/settings";
 import type {Inventory,Result} from "@/lib/result-types";
 import {SettingsPanel} from "@/components/workspace/settings-panel";
 import {ResultsPanel} from "@/components/workspace/results-panel";
 const engines=[{id:"crv-local",name:"CRV Local",description:"Scene-aware extraction"},{id:"cvv-local",name:"CVV Local",description:"Uniform video sampling"},{id:"both",name:"Compare both",description:"Run sequentially"}];
-const tools=[{id:"media",label:"Add media",description:"Videos and screenshots",icon:<Paperclip size={16}/>,action:"upload" as const},{id:"directory",label:"Add directory",description:"Batch process its media files",icon:<FolderOpen size={16}/>,action:"directory" as const}];
+const tools=[{id:"media",label:"Add media",description:"Videos and screenshots",icon:<Paperclip size={16}/>,action:"upload" as const},{id:"url",label:"Add video URL",description:"YouTube and supported video links",icon:<Link2 size={16}/>,action:"url" as const},{id:"directory",label:"Add directory",description:"Batch process its media files",icon:<FolderOpen size={16}/>,action:"directory" as const}];
 const upload:UploadHandler=(file,onProgress,signal)=>new Promise((resolve,reject)=>{
  const req=new XMLHttpRequest();req.open("POST","/api/upload");
  req.upload.onprogress=e=>{if(e.lengthComputable)onProgress(e.loaded/e.total*100);};
@@ -49,9 +49,10 @@ export default function Page(){
    const refs=(results[payload.chatId]??[]).slice(-12).map(({id,engine})=>({id,engine}));
    const assets=payload.attachments.length?payload.attachments:refs.length?[]:payload.previousAttachments??[];
    const ids=assets.map(a=>a.assetId).filter((id):id is string=>Boolean(id));
-   if(!ids.length&&!refs.length)throw new Error("Attach a video or screenshot to start.");
+   const urls=assets.flatMap(a=>a.sourceUrl?[a.sourceUrl]:[]);
+   if(!ids.length&&!urls.length&&!refs.length)throw new Error("Attach a video, URL or screenshot to start.");
    const transport=new DefaultChatTransport({api:"/api/chat"});
-   const stream=await transport.sendMessages({chatId:payload.chatId,trigger:"submit-message",messageId:undefined,messages:[{id:crypto.randomUUID(),role:"user",parts:[{type:"text",text:payload.content}]}],abortSignal:abort.signal,body:{ids,refs,prompt:payload.content||"Describe the media.",history:payload.history.map(m=>m.role+": "+m.content).join("\n"),settings:selected}});
+   const stream=await transport.sendMessages({chatId:payload.chatId,trigger:"submit-message",messageId:undefined,messages:[{id:crypto.randomUUID(),role:"user",parts:[{type:"text",text:payload.content}]}],abortSignal:abort.signal,body:{ids,urls,refs,prompt:payload.content||"Describe the media.",history:payload.history.map(m=>m.role+": "+m.content).join("\n"),settings:selected}});
    const reader=stream.getReader();
    while(true){
     const {done,value}=await reader.read();if(done)break;
@@ -79,7 +80,7 @@ export default function Page(){
   </header>
   <div className="relative flex min-h-0 flex-1 gap-3">
    <section className="min-h-0 min-w-0 flex-1 overflow-hidden rounded-3xl bg-[#1d293a]" aria-label="Media chat">
-    {ready&&<AIChat variant="liquid-glass" color="#a7b8ff" showSidebar heroTitle="Analyze your media" heroSubtitle="Drop videos, clips, or screenshots. Ask about what happens in them." models={engines} efforts={[{id:"medium",label:"Configured",level:2}]} defaultModelId={settings.engine} onModelChange={m=>update("engine",m.id as Settings["engine"])} onChatChange={setActiveChat} onVideoTime={(edge,seconds)=>{update(edge,seconds);setPanel("settings");}} tools={tools} accept=".mp4,.mkv,.mov,.webm,.m4v,.avi,.png,.jpg,.jpeg,.webp" maxFiles={200} uploadFile={upload} onSend={send} className="h-full w-full"/>}
+    {ready&&<AIChat variant="liquid-glass" color="#a7b8ff" showSidebar heroTitle="Analyze your media" heroSubtitle="Paste a video URL, drop videos or screenshots, and ask about what happens in them." models={engines} efforts={[{id:"medium",label:"Configured",level:2}]} defaultModelId={settings.engine} onModelChange={m=>update("engine",m.id as Settings["engine"])} onChatChange={setActiveChat} onVideoTime={(edge,seconds)=>{update(edge,seconds);setPanel("settings");}} tools={tools} accept=".mp4,.mkv,.mov,.webm,.m4v,.avi,.png,.jpg,.jpeg,.webp" maxFiles={200} uploadFile={upload} onSend={send} className="h-full w-full"/>}
    </section>
    {panel&&<aside className="absolute inset-y-0 right-0 z-30 w-[min(340px,90vw)] shrink-0 overflow-auto rounded-2xl border border-white/10 bg-[#151e2d] px-4 pt-4 pb-6 scroll-pb-6 shadow-xl lg:static lg:w-80 lg:shadow-none" aria-label={panel==="settings"?"Analysis settings":"Analysis results"}>
     <h2 className="mb-3 text-base font-semibold">{panel==="settings"?"Analysis settings":"Analysis results"}</h2>

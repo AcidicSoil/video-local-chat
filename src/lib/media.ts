@@ -39,10 +39,11 @@ export function execute(command:string,args:string[],signal:AbortSignal,onProgre
     proc.once("close",(code)=>{signal.removeEventListener("abort",cancel); if(timer&&!signal.aborted)clearTimeout(timer); if(code===0&&!signal.aborted)resolve();else reject(new Error(signal.aborted?"Canceled":tail.trim()||"Media analysis failed"));});
   });
 }
-export async function analyze(ids:string[],prompt:string,settings:Settings,signal:AbortSignal,onProgress:(text:string)=>void,onReport:(text:string)=>void,onResult:(result:Result)=>void) {
+export async function analyze(ids:string[],urls:string[],prompt:string,settings:Settings,signal:AbortSignal,onProgress:(text:string)=>void,onReport:(text:string)=>void,onResult:(result:Result)=>void) {
   const files=await Promise.all(ids.map(loadMedia));
-  if(!files.length)throw new Error("Attach a video or screenshot first.");
+  if(!files.length&&!urls.length)throw new Error("Attach a video, URL or screenshot first.");
   const jobs=files.map(f=>({source:f.path,label:f.name,ids:[f.id],image:isImage(f.name)}));
+  jobs.push(...urls.map(url=>({source:url,label:url,ids:["url",url],image:false})));
   if(settings.grouped){
     if(files.some(f=>isImage(f.name)) || new Set(files.map(f=>f.name)).size!==files.length) throw new Error("Segment group requires distinct video filenames.");
     const matches=files.map(f=>/^(.+)_part_(\d+)\.[^.]+$/i.exec(f.name));

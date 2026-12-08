@@ -1,5 +1,6 @@
 "use client";
 
+import {parseVideoUrl,parseComposerInput} from "@/lib/media-sources";
 import { cn } from "@/lib/utils";
 import { useHoverPill } from "@/lib/animate";
 import gsap from "gsap";
@@ -232,6 +233,7 @@ export type MessageRole = "ai" | "user" | (string & {});
 /** A file that travelled with a message — what the bubble renders. */
 export type MessageAttachment = {
   assetId?: string;
+  sourceUrl?: string;
   id: string;
   name: string;
   size: number;
@@ -297,7 +299,7 @@ export type ComposerTool = {
   label: string;
   description?: string;
   icon?: React.ReactNode;
-  action?: "upload" | "directory" | "mention";
+  action?: "upload" | "directory" | "url" | "mention";
 };
 
 /** What `onSend` receives — everything the composer knows when a prompt goes out. */
@@ -327,7 +329,7 @@ export type UploadHandler = (
 type UploadStatus = "uploading" | "done" | "error";
 
 type PendingAttachment = MessageAttachment & {
-  file: File;
+  file?: File;
   progress: number;
   status: UploadStatus;
 };
@@ -675,8 +677,8 @@ function ChatMessage({
                     className="flex items-center gap-2 rounded-xl bg-current/10 px-3 py-2 text-xs max-w-[220px]"
                   >
                     <FileText className="w-4 h-4 shrink-0 opacity-80" />
-                    <span className="truncate font-semibold">{file.name}</span>
-                    <span className="shrink-0 opacity-70">{formatBytes(file.size)}</span>
+                    <span className="truncate font-semibold" title={file.name}>{file.name}</span>
+                    <span className="shrink-0 opacity-70">{file.sourceUrl?"URL":formatBytes(file.size)}</span>
                   </div>
                 ),
               )}
@@ -991,6 +993,9 @@ export default function AIChat({
   const [selectedEffortId, setSelectedEffortId] =
     useState<EffortLevel>(defaultEffort);
   const [attachments, setAttachments] = useState<PendingAttachment[]>([]);
+  const [urlDraft,setUrlDraft]=useState<string|null>(null);
+  const [urlError,setUrlError]=useState("");
+  const urlInputRef=useRef<HTMLInputElement>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [openMenu, setOpenMenu] = useState<"tools" | "model" | "effort" | null>(
     null,
@@ -1050,7 +1055,7 @@ export default function AIChat({
 
   const addFiles = async (incoming: FileList | File[]) => {
     const room = Math.max(0, maxFiles - attachments.length);
-    const next: PendingAttachment[] = Array.from(incoming)
+    const next: (PendingAttachment & {file:File})[] = Array.from(incoming)
       .filter(file=>/\.(mp4|mkv|mov|webm|m4v|avi|png|jpe?g|webp)$/i.test(file.name))
       .sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}))
       .slice(0, room)
@@ -1094,9 +1099,27 @@ export default function AIChat({
     });
   };
 
+  const closeUrlEntry=()=>{
+    setUrlDraft(null);setUrlError("");textareaRef.current?.focus();
+  };
+  const addUrl=()=>{
+    try{
+      const sourceUrl=parseVideoUrl(urlDraft);
+      if(attachments.length>=maxFiles)throw new Error("Attachment limit reached.");
+      if(attachments.some(a=>a.sourceUrl===sourceUrl))throw new Error("This URL is already attached.");
+      setAttachments(prev=>[...prev,{id:crypto.randomUUID(),name:sourceUrl,sourceUrl,size:0,type:"video/url",progress:100,status:"done"}]);
+      closeUrlEntry();
+    }catch(error){
+      setUrlError(error instanceof Error?error.message:"Invalid video URL.");
+      urlInputRef.current?.focus();
+    }
+  };
+  useEffect(()=>{if(urlDraft!==null)urlInputRef.current?.focus();},[urlDraft!==null]);
+
   /** Runs a "+" menu row: open the picker, or write `@Label` at the caret. */
   const runTool = (tool: ComposerTool) => {
     setOpenMenu(null);
+    if(tool.action==="url"){setUrlDraft("");setUrlError("");return;}
     if(tool.action==="directory"){directoryInputRef.current?.click();return;}
     if (tool.action === "upload") {
       fileInputRef.current?.click();
@@ -1218,20 +1241,26 @@ export default function AIChat({
 
   const handleSendMessage = async (e?: React.FormEvent) => {
     e?.preventDefault();
-    const content = inputValue.trim();
+    const {prompt:content,urls}=tools.some(t=>t.action==="url")?parseComposerInput(inputValue):{prompt:inputValue.trim(),urls:[]};
+    if(urlDraft!==null){addUrl();return;}
     if (!activeChatId || isUploading || isTyping || voice.isListening || attachments.some(a => a.status === "error")) return;
-    if (!content && attachments.length === 0) return;
+    if (!content && !urls.length && attachments.length === 0) return;
 
     const sent: MessageAttachment[] = attachments
       .filter((a) => a.status === "done")
-      .map(({ id, name, size, type, previewUrl, assetId }) => ({
+      .map(({ id, name, size, type, previewUrl, assetId, sourceUrl }) => ({
         assetId,
+        sourceUrl,
         id,
         name,
         size,
         type,
         previewUrl,
       }));
+
+    for(const sourceUrl of urls){
+      if(!sent.some(a=>a.sourceUrl===sourceUrl))sent.push({id:crypto.randomUUID(),name:sourceUrl,sourceUrl,size:0,type:"video/url"});
+    }
 
     const userMsg: Message = {
       id: Date.now(),
@@ -1245,7 +1274,7 @@ export default function AIChat({
     };
 
     const mentioned = tools
-      .filter((t) => t.action !== "upload" && t.action !== "directory" && content.includes(mentionFor(t)))
+      .filter((t) => t.action !== "upload" && t.action !== "directory" && t.action !== "url" && content.includes(mentionFor(t)))
       .sort(
         (a, b) =>
           content.indexOf(mentionFor(a)) - content.indexOf(mentionFor(b)),
@@ -1293,7 +1322,7 @@ export default function AIChat({
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === "Enter" && !e.shiftKey) {
+    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       handleSendMessage();
     }
@@ -1435,6 +1464,21 @@ export default function AIChat({
             )}
           </Presence>
 
+          {urlDraft!==null&&<div className="flex flex-col gap-2 rounded-xl border border-current/15 p-3">
+            <label className="text-sm font-medium" htmlFor="video-url">Video URL</label>
+            <div className="flex flex-wrap items-center gap-2">
+              <input ref={urlInputRef} id="video-url" name="video-url" type="url" value={urlDraft}
+                placeholder="https://…" autoCorrect="off" autoCapitalize="none" spellCheck={false}
+                aria-invalid={Boolean(urlError)} aria-describedby={urlError?"video-url-error":undefined}
+                onChange={e=>{setUrlDraft(e.target.value);setUrlError("");}}
+                onKeyDown={e=>{if(e.nativeEvent.isComposing)return;if(e.key==="Enter"){e.preventDefault();addUrl();}if(e.key==="Escape"){e.preventDefault();closeUrlEntry();}}}
+                className="min-w-0 flex-1 rounded-lg border border-current/20 bg-transparent px-3 py-2 text-base focus-visible:outline-2 focus-visible:outline-offset-2"/>
+              <button type="button" onClick={addUrl} className="rounded-lg bg-current/10 px-3 py-2 text-sm font-medium focus-visible:outline-2">Attach URL</button>
+              <button type="button" onClick={closeUrlEntry} className="rounded-lg px-3 py-2 text-sm focus-visible:outline-2">Cancel</button>
+            </div>
+            <p id="video-url-error" aria-live="polite" className="text-xs text-rose-300">{urlError}</p>
+          </div>}
+
           {/* Attachments */}
           <Presence
             show={attachments.length > 0}
@@ -1470,7 +1514,7 @@ export default function AIChat({
               onChange={(e) => setInputValue(e.target.value)}
               onKeyDown={handleKeyDown}
               placeholder={
-                voice.isListening ? "" : "Ask about the attached media…"
+                voice.isListening ? "" : tools.some(t=>t.action==="url")?"Paste a video URL or ask about your media…":"Ask about the attached media…"
               }
               className={cn(
                 "w-full max-h-32 bg-transparent border-none focus:outline-none text-base text-foreground placeholder:text-muted-foreground resize-none py-3 px-2 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none] cursor-text transition-opacity",
@@ -1537,8 +1581,7 @@ export default function AIChat({
               >
                 <div className="p-1">
                   {tools.map((tool) => {
-                    const isUpload = tool.action === "upload";
-                    const full = isUpload && attachments.length >= maxFiles;
+                    const full = (tool.action === "upload" || tool.action === "directory" || tool.action === "url") && attachments.length >= maxFiles;
                     return (
                       <button
                         key={tool.id}
@@ -1729,7 +1772,7 @@ export default function AIChat({
               <button
                 type="submit"
                 disabled={
-                  (!inputValue.trim() && attachments.length === 0) ||
+                  urlDraft!==null || (!inputValue.trim() && attachments.length === 0) ||
                   isUploading || isTyping || attachments.some(a=>a.status==="error") ||
                   voice.isListening
                 }
@@ -2795,7 +2838,7 @@ function AttachmentChip({
   const isImage = attachment.type.startsWith("image/");
   const statusText =
     attachment.status === "done"
-      ? "Uploaded"
+      ? (attachment.sourceUrl?"Attached":"Uploaded")
       : attachment.status === "error"
         ? "Failed"
         : `${attachment.progress}%`;
@@ -2851,7 +2894,7 @@ function AttachmentChip({
           theme={theme}
         />
         <p className="text-[10px] text-muted-foreground leading-none -mt-0.5">
-          {formatBytes(attachment.size)}
+          {attachment.sourceUrl?"Video URL":formatBytes(attachment.size)}
         </p>
       </div>
 

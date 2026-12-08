@@ -1,17 +1,18 @@
 import {sameOrigin} from "@/lib/origin";
 import {createUIMessageStream,createUIMessageStreamResponse} from "ai";
 import {analyze,followUp} from "@/lib/media";
+import {parseMediaSources} from "@/lib/media-sources";
 import {parseSettings} from "@/lib/settings";
 export const runtime="nodejs";
 export async function POST(request:Request){
   if(!sameOrigin(request))return Response.json({error:"Invalid origin"},{status:403});
   try{
     const body=await request.json();
-    const ids=body.ids;
     const refs=Array.isArray(body.refs)?body.refs:[];
-    if(!Array.isArray(ids)||(!ids.length&&!refs.length)||ids.length>200||ids.some(id=>typeof id!=="string"))throw new Error("Attach media first.");
     const prompt=typeof body.prompt==="string"?body.prompt.slice(0,16000):"Describe the media.";
     const settings=parseSettings(body.settings);
+    const {ids,urls}=parseMediaSources(body.ids,body.urls,settings.grouped);
+    if(!ids.length&&!urls.length&&!refs.length)throw new Error("Attach media first.");
     if(refs.length>12||refs.some((r:unknown)=>!r||typeof r!=="object"||!("id" in r)||!("engine" in r)))throw new Error("Invalid report references");
     const stream=createUIMessageStream({
       execute:async({writer})=>{
@@ -19,7 +20,7 @@ export async function POST(request:Request){
         writer.write({type:"text-start",id:"report"});
         const progress=(text:string)=>writer.write({type:"data-progress",data:{text},transient:true});
         const report=(text:string)=>writer.write({type:"text-delta",id:"report",delta:text});
-        if(ids.length)await analyze(ids,prompt,settings,request.signal,progress,report,(result)=>writer.write({type:"data-result",data:result}));
+        if(ids.length||urls.length)await analyze(ids,urls,prompt,settings,request.signal,progress,report,(result)=>writer.write({type:"data-result",data:result}));
         else await followUp(refs,prompt,typeof body.history==="string"?body.history:"",settings,request.signal,progress,report);
         writer.write({type:"text-end",id:"report"});
         writer.write({type:"finish",finishReason:"stop"});
