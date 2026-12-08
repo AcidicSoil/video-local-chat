@@ -48,3 +48,20 @@ test("supports native frame width and CVV single-frame sampling",()=>{
  assert.equal(parseSettings({engine:"cvv-local",frames:1}).frames,1);
  assert.throws(()=>parseSettings({engine:"both",frames:1}));
 });
+test("native CRV timecodes are accepted and normalized",()=>{
+ const s=parseSettings({from:"1:30",to:"0:02:30.5"});
+ assert.equal(s.from,90);assert.equal(s.to,150.5);
+ assert.throws(()=>parseSettings({from:"1:bogus"}));
+ assert.throws(()=>parseSettings({from:"1:30",to:"1:00"}));
+});
+test("prepared CRV inputs omit every extraction-only flag",()=>{
+ const s=parseSettings({frames:12,batch:3,model:"local-model",config:"/tmp/models.yaml",server:"http://localhost:8080",overwrite:true,frameWidth:640,from:2,scene:0.2,viewer:true,losslessCut:true,whisperModel:"base"});
+ assert.deepEqual(videoArgs("/tmp/prepared","/tmp/unused","focus",s,"crv-local",true),["/tmp/prepared","--why","focus","--frames","12","--batch","3","--model","local-model","--server","http://localhost:8080","--config","/tmp/models.yaml"]);
+});
+test("CVV exposes native Whisper variants and maps shared legacy aliases",()=>{
+ assert.ok(videoArgs("a.mp4","out","focus",parseSettings({engine:"cvv-local",whisperModel:"large-v3-turbo"}),"cvv-local").includes("large-v3-turbo"));
+ const shared=parseSettings({engine:"both",whisperModel:"turbo"});
+ assert.ok(videoArgs("a.mp4","out","focus",shared,"cvv-local").includes("large-v3-turbo"));
+ assert.ok(videoArgs("a.mp4","out","focus",shared,"crv-local").includes("turbo"));
+ assert.throws(()=>parseSettings({engine:"crv-local",whisperModel:"large-v3-turbo"}));
+});

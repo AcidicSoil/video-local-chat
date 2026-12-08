@@ -6,6 +6,7 @@ import {describeResult,priorReports} from "./results";
 import type {Result} from "./result-types";
 import {homedir} from "node:os";
 import {videoArgs, type Settings} from "./settings";
+import {stagePreparedSource,type LocalSource} from "./local-sources";
 const root=join(process.cwd(),".data");
 export const allowedMedia = /\.(mp4|mkv|mov|webm|m4v|avi|png|jpe?g|webp)$/i;
 export const isImage=(name:string)=>/\.(png|jpe?g|webp)$/i.test(name);
@@ -39,11 +40,12 @@ export function execute(command:string,args:string[],signal:AbortSignal,onProgre
     proc.once("close",(code)=>{signal.removeEventListener("abort",cancel); if(timer&&!signal.aborted)clearTimeout(timer); if(code===0&&!signal.aborted)resolve();else reject(new Error(signal.aborted?"Canceled":tail.trim()||"Media analysis failed"));});
   });
 }
-export async function analyze(ids:string[],urls:string[],prompt:string,settings:Settings,signal:AbortSignal,onProgress:(text:string)=>void,onReport:(text:string)=>void,onResult:(result:Result)=>void) {
+export async function analyze(ids:string[],urls:string[],localSources:LocalSource[],prompt:string,settings:Settings,signal:AbortSignal,onProgress:(text:string)=>void,onReport:(text:string)=>void,onResult:(result:Result)=>void) {
   const files=await Promise.all(ids.map(loadMedia));
-  if(!files.length&&!urls.length)throw new Error("Attach a video, URL or screenshot first.");
-  const jobs=files.map(f=>({source:f.path,label:f.name,ids:[f.id],image:isImage(f.name)}));
+  if(!files.length&&!urls.length&&!localSources.length)throw new Error("Attach a video, URL or screenshot first.");
+  const jobs:{source:string;label:string;ids:string[];image:boolean;local?:LocalSource}[]=files.map(f=>({source:f.path,label:f.name,ids:[f.id],image:isImage(f.name)}));
   jobs.push(...urls.map(url=>({source:url,label:url,ids:["url",url],image:false})));
+  jobs.push(...localSources.map(local=>({source:local.source,label:local.label,ids:local.ids,image:false,local})));
   if(settings.grouped){
     if(files.some(f=>isImage(f.name)) || new Set(files.map(f=>f.name)).size!==files.length) throw new Error("Segment group requires distinct video filenames.");
     const matches=files.map(f=>/^(.+)_part_(\d+)\.[^.]+$/i.exec(f.name));
@@ -60,7 +62,13 @@ export async function analyze(ids:string[],urls:string[],prompt:string,settings:
       const out=join(root,"results",engine,key);await mkdir(join(root,"results",engine),{recursive:true});
       onProgress("Analyzing "+job.label+" with "+(job.image?"local vision":engine));
       if(job.image) await execute("python3",[join(process.cwd(),"scripts","analyze-image.py"),job.source,out,prompt,settings.model,settings.overwrite?"1":"0",settings.server,settings.config??""],signal,onProgress);
-      else await execute(join(homedir(),".local/bin",engine),videoArgs(job.source,out,prompt,settings,engine),signal,onProgress);
+      else if(job.local?.kind==="prepared"){
+        const cached=await readFile(join(out,"analysis.md"),"utf8").catch((error:NodeJS.ErrnoException)=>{if(error.code==="ENOENT")return "";throw error;});
+        if(settings.overwrite||!cached.trim()){
+          await stagePreparedSource(job.local,out);
+          await execute(join(homedir(),".local/bin",engine),videoArgs(out,out,prompt,settings,engine,true),signal,onProgress);
+        }
+      }else await execute(join(homedir(),".local/bin",engine),videoArgs(job.source,out,prompt,settings,engine),signal,onProgress);
       const report=await readFile(join(out,"analysis.md"),"utf8");
       onResult(await describeResult(engine,key,job.label,settings.outputFolder));
       onReport("## "+job.label+" — "+(job.image?"Local vision":engine)+"\n\n"+report+"\n\n");

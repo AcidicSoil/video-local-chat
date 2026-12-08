@@ -1,6 +1,6 @@
 "use client";
 
-import {parseVideoUrl,parseComposerInput} from "@/lib/media-sources";
+import {parseVideoUrl,parseComposerInput,parseLocalPath} from "@/lib/media-sources";
 import { cn } from "@/lib/utils";
 import { useHoverPill } from "@/lib/animate";
 import gsap from "gsap";
@@ -234,6 +234,7 @@ export type MessageRole = "ai" | "user" | (string & {});
 export type MessageAttachment = {
   assetId?: string;
   sourceUrl?: string;
+  sourcePath?: string;
   id: string;
   name: string;
   size: number;
@@ -678,7 +679,7 @@ function ChatMessage({
                   >
                     <FileText className="w-4 h-4 shrink-0 opacity-80" />
                     <span className="truncate font-semibold" title={file.name}>{file.name}</span>
-                    <span className="shrink-0 opacity-70">{file.sourceUrl?"URL":formatBytes(file.size)}</span>
+                    <span className="shrink-0 opacity-70">{file.sourceUrl?"URL":file.sourcePath?"Local path":formatBytes(file.size)}</span>
                   </div>
                 ),
               )}
@@ -1104,10 +1105,11 @@ export default function AIChat({
   };
   const addUrl=()=>{
     try{
-      const sourceUrl=parseVideoUrl(urlDraft);
+      const local=urlDraft?.trim().startsWith("/");
+      const source=local?parseLocalPath(urlDraft):parseVideoUrl(urlDraft);
       if(attachments.length>=maxFiles)throw new Error("Attachment limit reached.");
-      if(attachments.some(a=>a.sourceUrl===sourceUrl))throw new Error("This URL is already attached.");
-      setAttachments(prev=>[...prev,{id:crypto.randomUUID(),name:sourceUrl,sourceUrl,size:0,type:"video/url",progress:100,status:"done"}]);
+      if(attachments.some(a=>a.sourceUrl===source||a.sourcePath===source))throw new Error("This source is already attached.");
+      setAttachments(prev=>[...prev,{id:crypto.randomUUID(),name:source,...(local?{sourcePath:source}:{sourceUrl:source}),size:0,type:local?"video/local":"video/url",progress:100,status:"done"}]);
       closeUrlEntry();
     }catch(error){
       setUrlError(error instanceof Error?error.message:"Invalid video URL.");
@@ -1248,9 +1250,10 @@ export default function AIChat({
 
     const sent: MessageAttachment[] = attachments
       .filter((a) => a.status === "done")
-      .map(({ id, name, size, type, previewUrl, assetId, sourceUrl }) => ({
+      .map(({ id, name, size, type, previewUrl, assetId, sourceUrl, sourcePath }) => ({
         assetId,
         sourceUrl,
+        sourcePath,
         id,
         name,
         size,
@@ -1465,15 +1468,16 @@ export default function AIChat({
           </Presence>
 
           {urlDraft!==null&&<div className="flex flex-col gap-2 rounded-xl border border-current/15 p-3">
-            <label className="text-sm font-medium" htmlFor="video-url">Video URL</label>
+            <label className="text-sm font-medium" htmlFor="video-url">Video URL or local path</label>
+            <p className="text-xs text-muted-foreground">Use an HTTP(S) link or absolute WSL path to a video, numbered directory or prepared CRV extraction. Prepared extractions reuse existing frames (CRV only).</p>
             <div className="flex flex-wrap items-center gap-2">
-              <input ref={urlInputRef} id="video-url" name="video-url" type="url" value={urlDraft}
-                placeholder="https://…" autoCorrect="off" autoCapitalize="none" spellCheck={false}
+              <input ref={urlInputRef} id="video-url" name="video-url" type="text" value={urlDraft}
+                placeholder="https://… or /home/user/video.mp4" autoCorrect="off" autoCapitalize="none" spellCheck={false}
                 aria-invalid={Boolean(urlError)} aria-describedby={urlError?"video-url-error":undefined}
                 onChange={e=>{setUrlDraft(e.target.value);setUrlError("");}}
                 onKeyDown={e=>{if(e.nativeEvent.isComposing)return;if(e.key==="Enter"){e.preventDefault();addUrl();}if(e.key==="Escape"){e.preventDefault();closeUrlEntry();}}}
                 className="min-w-0 flex-1 rounded-lg border border-current/20 bg-transparent px-3 py-2 text-base focus-visible:outline-2 focus-visible:outline-offset-2"/>
-              <button type="button" onClick={addUrl} className="rounded-lg bg-current/10 px-3 py-2 text-sm font-medium focus-visible:outline-2">Attach URL</button>
+              <button type="button" onClick={addUrl} className="rounded-lg bg-current/10 px-3 py-2 text-sm font-medium focus-visible:outline-2">Attach source</button>
               <button type="button" onClick={closeUrlEntry} className="rounded-lg px-3 py-2 text-sm focus-visible:outline-2">Cancel</button>
             </div>
             <p id="video-url-error" aria-live="polite" className="text-xs text-rose-300">{urlError}</p>
@@ -2838,7 +2842,7 @@ function AttachmentChip({
   const isImage = attachment.type.startsWith("image/");
   const statusText =
     attachment.status === "done"
-      ? (attachment.sourceUrl?"Attached":"Uploaded")
+      ? ((attachment.sourceUrl||attachment.sourcePath)?"Attached":"Uploaded")
       : attachment.status === "error"
         ? "Failed"
         : `${attachment.progress}%`;
@@ -2894,7 +2898,7 @@ function AttachmentChip({
           theme={theme}
         />
         <p className="text-[10px] text-muted-foreground leading-none -mt-0.5">
-          {attachment.sourceUrl?"Video URL":formatBytes(attachment.size)}
+          {attachment.sourceUrl?"Video URL":attachment.sourcePath?"Local path":formatBytes(attachment.size)}
         </p>
       </div>
 

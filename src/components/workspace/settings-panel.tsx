@@ -1,14 +1,15 @@
 "use client";
+import {useState} from "react";
 import {Button} from "@ui-sdk/react/button";
 import {RefreshCw} from "lucide-react";
 import {Switch,SwitchThumb} from "@ui-sdk/react/switch";
-import {parseSettings,type Settings} from "@/lib/settings";
+import {parseSettings,crvWhisperModels,cvvWhisperModels,type Settings} from "@/lib/settings";
 import {cookieBrowsers} from "@/lib/download-settings";
 import type {Inventory} from "@/lib/result-types";
 type Props={settings:Settings;onChange:(s:Settings)=>void;inventory?:Inventory;inventoryError:string;onRefresh:()=>void;busy:boolean};
 const numberFields = [
  ["frames","Sampled frames",2,2000,1],["batch","Vision batch size",1,4,1],
- ["frameWidth","Frame width (px; 0 = original)",0,8192,1],["from","Start (seconds)",0,864000,0.001],["to","End (seconds)",0,864000,0.001],
+ ["frameWidth","Frame width (px; 0 = original)",0,8192,1],
  ["scene","Scene sensitivity",0,1,0.05],["fpsFloor","Max frame interval (seconds)",0.01,3600,0.1],
  ["dedup","Dedup threshold (%)",0,100,1],["dedupWindow","Dedup window",1,1000,1],
 ] as const;
@@ -16,6 +17,10 @@ const toggles=[["adaptive","Adaptive scene detection"],["textAnchors","Subtitle 
 export function SettingsPanel({settings:s,onChange,inventory,inventoryError,onRefresh,busy}:Props){
  const update=<K extends keyof Settings>(key:K,value:Settings[K])=>onChange({...s,[key]:value});
  const crv=s.engine!=="cvv-local";
+ const [editingTime,setEditingTime]=useState(false);
+ const timeField=(key:"from"|"to",label:string)=><label className="block min-w-0 text-[13px] leading-snug text-slate-200">{label}<input className="setting-input" type="text" value={s[key]??""} placeholder="0:01:30.5" onFocus={()=>setEditingTime(true)} onBlur={()=>setEditingTime(false)} onChange={e=>update(key,e.target.value)}/></label>;
+ const whisperModels=crv?crvWhisperModels:cvvWhisperModels;
+
  const textField=(key:"config"|"knowledgeBase"|"cookies",label:string,placeholder:string)=><label className="block min-w-0 text-[13px] leading-snug text-slate-200">{label}<input className="setting-input" value={s[key]??""} placeholder={placeholder} onChange={e=>update(key,e.target.value)}/></label>;
  const profile=inventory?.profiles[s.engine==="cvv-local"?"cvv":"crv"];
  const field=(key:typeof numberFields[number][0])=>{
@@ -23,7 +28,7 @@ export function SettingsPanel({settings:s,onChange,inventory,inventoryError,onRe
   return <label key={key} className="block min-w-0 text-[13px] leading-snug text-slate-200">{label}<input className="setting-input" type="number" min={key==="frames"&&!crv?1:min} max={max} step={step} placeholder="Automatic" value={s[key]??""} onChange={e=>update(key,e.target.value===""?undefined:Number(e.target.value))}/></label>;
  };
  const toggle=(key:typeof toggles[number][0]|"grouped"|"overwrite"|"losslessCut",label:string)=> <label key={key} className="flex items-center justify-between gap-3 py-1 text-[13px] leading-snug text-slate-200">{label}<Switch checked={Boolean(s[key])} onCheckedChange={v=>update(key,v)} aria-label={label} className="relative flex h-5 w-9 shrink-0 items-center rounded-full bg-white/20 p-0.5 data-[checked]:bg-indigo-400"><SwitchThumb className="block size-4 rounded-full bg-white transition-transform data-[checked]:translate-x-4"/></Switch></label>;
- let error="";try{parseSettings(s);}catch(e){error=e instanceof Error?e.message:"Invalid settings";}
+ let error="";try{parseSettings(editingTime?{...s,from:undefined,to:undefined}:s);}catch(e){error=e instanceof Error?e.message:"Invalid settings";}
  return <div className="space-y-4 text-sm">
   <fieldset disabled={busy} className="min-w-0 space-y-2"><legend className="mb-1 text-sm font-semibold">Inference</legend>
    <label className="block min-w-0 text-[13px] leading-snug text-slate-200">Vision model<select className="setting-input" value={s.model} onChange={e=>update("model",e.target.value)}>
@@ -37,10 +42,10 @@ export function SettingsPanel({settings:s,onChange,inventory,inventoryError,onRe
   </fieldset>
   <fieldset disabled={busy} className="min-w-0 space-y-2 border-t border-white/10 pt-2"><legend className="text-sm font-semibold">Media extraction</legend>
    {field("frames")}
-   {crv&&<><div className="grid grid-cols-2 items-end gap-2">{field("from")}{field("to")}</div>{field("frameWidth")}<div className="grid grid-cols-2 items-end gap-2">{field("scene")}{field("fpsFloor")}</div><div className="grid grid-cols-2 items-end gap-2">{field("dedup")}{field("dedupWindow")}</div>{toggle("adaptive","Adaptive detection")}{toggle("textAnchors","Subtitle anchors")}</>}
+   {crv&&<><div className="grid grid-cols-2 items-end gap-2">{timeField("from","Start time")}{timeField("to","End time")}</div><p className="text-xs text-slate-300">Seconds, MM:SS or HH:MM:SS. Existing extractions reuse their original time range.</p>{field("frameWidth")}<div className="grid grid-cols-2 items-end gap-2">{field("scene")}{field("fpsFloor")}</div><div className="grid grid-cols-2 items-end gap-2">{field("dedup")}{field("dedupWindow")}</div>{toggle("adaptive","Adaptive detection")}{toggle("textAnchors","Subtitle anchors")}</>}
    {s.engine==="both"&&<p className="text-[13px] leading-snug text-slate-300">Time window and scene controls apply to CRV only; CVV analyzes the full recording.</p>}
    {toggle("grouped","Group numbered segments")}
-   <p className="text-[13px] leading-snug text-slate-300">Consecutive files named *_part_000, *_part_001…</p>
+   <p className="text-[13px] leading-snug text-slate-300">Consecutive uploads named *_part_000, *_part_001… Local numbered directory paths are grouped automatically.</p>
   </fieldset>
   {crv&&<fieldset disabled={busy} className="min-w-0 space-y-2 border-t border-white/10 pt-2"><legend className="text-sm font-semibold">URL downloads (CRV)</legend>
    {textField("cookies","Netscape cookie file","/home/user/cookies.txt")}
@@ -51,7 +56,7 @@ export function SettingsPanel({settings:s,onChange,inventory,inventoryError,onRe
   </fieldset>}
   <fieldset disabled={busy} className="min-w-0 space-y-2 border-t border-white/10 pt-2"><legend className="text-sm font-semibold">Audio</legend>
    {crv&&toggle("noTranscribe","Skip transcription (CRV)")}
-   <label className="block min-w-0 text-[13px] leading-snug text-slate-200">Whisper model<select className="setting-input" value={s.whisperModel} onChange={e=>update("whisperModel",e.target.value)}>{["","tiny","base","small","medium","large","turbo"].map(m=><option key={m} value={m}>{m||"Configured default"}</option>)}</select></label>
+   <label className="block min-w-0 text-[13px] leading-snug text-slate-200">Whisper model<select className="setting-input" value={s.whisperModel} onChange={e=>update("whisperModel",e.target.value)}>{["",...new Set([...whisperModels,...(s.whisperModel?[s.whisperModel]:[])])].map(m=><option key={m} value={m}>{m||"Configured default"}</option>)}</select></label>
    {crv&&<><label className="block min-w-0 text-[13px] leading-snug text-slate-200">Language (CRV)<input className="setting-input" placeholder="auto" value={s.language} onChange={e=>update("language",e.target.value)}/></label>{toggle("speakers","Identify speakers")}</>}
   </fieldset>
   <fieldset disabled={busy} className="min-w-0 space-y-2 border-t border-white/10 pt-2"><legend className="text-sm font-semibold">Output</legend>
